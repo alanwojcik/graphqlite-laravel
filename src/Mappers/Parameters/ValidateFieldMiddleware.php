@@ -70,9 +70,17 @@ class ValidateFieldMiddleware implements ParameterMiddlewareInterface
             throw InvalidValidateAnnotationException::canOnlyValidateInputType($refParameter);
         }
 
-        // Let's wrap the ParameterInterface into a ParameterValidator.
-        $rules = array_map(static function(Validate $validateAnnotation): string { return $validateAnnotation->getRule(); }, $validateAnnotations);
+        // Rules go to Laravel as a list so a "|" inside a regex is not taken as a rule separator.
+        $rules = [];
+        foreach ($validateAnnotations as $validateAnnotation) {
+            $rule = $validateAnnotation->getRule();
+            if (str_starts_with($rule, 'regex:') || str_starts_with($rule, 'not_regex:')) {
+                $rules[] = $rule;
+            } else {
+                array_push($rules, ...explode('|', $rule));
+            }
+        }
 
-        return new ParameterValidator($parameter, $refParameter->getName(), implode('|', $rules), $this->validationFactory);
+        return new ParameterValidator($parameter, $refParameter->getName(), $rules, $this->validationFactory);
     }
 }

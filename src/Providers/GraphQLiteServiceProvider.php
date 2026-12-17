@@ -31,14 +31,16 @@ use TheCodingMachine\GraphQLite\Laravel\Mappers\PaginatorTypeMapperFactory;
 use TheCodingMachine\GraphQLite\Laravel\Security\AuthenticationService;
 use TheCodingMachine\GraphQLite\Laravel\Security\AuthorizationService;
 use TheCodingMachine\GraphQLite\Security\AuthenticationServiceInterface;
+use APCUIterator;
 use function config;
-use function extension_loaded;
+use function function_exists;
+use function implode;
+use function in_array;
 use GraphQL\Error\DebugFlag;
 use GraphQL\Server\ServerConfig;
 use GraphQL\Server\StandardServer;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
-use function ini_get;
 use function is_array;
 use function is_iterable;
 use Symfony\Bridge\PsrHttpMessage\HttpMessageFactoryInterface;
@@ -57,9 +59,11 @@ class GraphQLiteServiceProvider extends ServiceProvider
      */
     public function boot(Dispatcher $events)
     {
-        $this->publishes([
-            __DIR__.'/../../config/graphqlite.php' => config_path('graphqlite.php'),
-        ], 'config');
+        if ($this->app->runningInConsole()) {
+            $this->publishes([
+                __DIR__.'/../../config/graphqlite.php' => config_path('graphqlite.php'),
+            ], 'config');
+        }
 
         $this->loadRoutesFrom(__DIR__.'/../routes/routes.php');
         $events->listen('cache:clearing', CachePurger::class);
@@ -72,9 +76,11 @@ class GraphQLiteServiceProvider extends ServiceProvider
      */
     public function register()
     {
-        $this->commands([
-            GraphqliteExportSchema::class,
-        ]);
+        if ($this->app->runningInConsole()) {
+            $this->commands([
+                GraphqliteExportSchema::class,
+            ]);
+        }
 
         $this->app->bind(WebonyxSchema::class, Schema::class);
 
@@ -121,12 +127,19 @@ class GraphQLiteServiceProvider extends ServiceProvider
             return $serverConfig;
         });
 
-        $this->app->singleton('graphqliteCache', static function () {
-            if (extension_loaded('apcu') && ini_get('apc.enabled')) {
-                return new Psr16Cache(new ApcuAdapter());
+        $this->app->singleton('graphqliteCache', static function (Application $app) {
+            $namespace = 'graphqlite_'.substr(hash('sha256', implode('|', [
+                $app->basePath(),
+                $app->environment(),
+                (string) config('graphqlite.cache_version', '1'),
+            ])), 0, 16);
+
+            // APCu in CLI dies with the process, so CLI uses files; without APCUIterator clear() would wipe all of APCu.
+            if (!in_array(PHP_SAPI, ['cli', 'phpdbg'], true) && function_exists('apcu_enabled') && apcu_enabled() && class_exists(APCUIterator::class)) {
+                return new Psr16Cache(new ApcuAdapter($namespace));
             }
 
-            return new Psr16Cache(new PhpFilesAdapter());
+            return new Psr16Cache(new PhpFilesAdapter($namespace, 0, $app->storagePath('framework/cache/graphqlite')));
         });
 
         $this->app->singleton(CachePurger::class, static function (Application $app) {
@@ -159,14 +172,16 @@ class GraphQLiteServiceProvider extends ServiceProvider
             if (!is_iterable($types)) {
                 $types = [ $types ];
             }
+            // kcs/class-finder matches no class in a namespace written with a backslash at either end ('App\\')
             foreach ($types as $namespace) {
-                $service->addNamespace($namespace);
+                $service->addNamespace(trim($namespace, '\\'));
             }
             foreach ($controllers as $namespace) {
-                $service->addNamespace($namespace);
+                $service->addNamespace(trim($namespace, '\\'));
             }
 
-            if ($this->app->environment('production')) {
+            $devMode = config('graphqlite.dev_mode');
+            if ($devMode === false || ($devMode === null && $app->environment('production'))) {
                 $service->prodMode();
             }
 

@@ -12,8 +12,10 @@ use TheCodingMachine\GraphQLite\Exceptions\GraphQLAggregateException;
 use TheCodingMachine\GraphQLite\Laravel\Exceptions\ValidateException;
 use TheCodingMachine\GraphQLite\Parameters\InputTypeParameterInterface;
 use TheCodingMachine\GraphQLite\Parameters\ParameterInterface;
+use TheCodingMachine\GraphQLite\Undefined;
 use function array_combine;
 use function array_keys;
+use function enum_exists;
 use function implode;
 
 class ParameterValidator implements InputTypeParameterInterface
@@ -23,7 +25,7 @@ class ParameterValidator implements InputTypeParameterInterface
      */
     private $parameter;
     /**
-     * @var string
+     * @var string|list<string>
      */
     private $rules;
     /**
@@ -35,7 +37,7 @@ class ParameterValidator implements InputTypeParameterInterface
      */
     private $parameterName;
 
-    public function __construct(InputTypeParameterInterface $parameter, string $parameterName, string $rules, ValidationFactory $validationFactory)
+    public function __construct(InputTypeParameterInterface $parameter, string $parameterName, string|array $rules, ValidationFactory $validationFactory)
     {
         $this->parameter = $parameter;
         $this->rules = $rules;
@@ -51,7 +53,9 @@ class ParameterValidator implements InputTypeParameterInterface
     {
         $value = $this->parameter->resolve($source, $args, $context, $info);
 
-        $validator = $this->validationFactory->make([$this->parameterName => $value], [$this->parameterName => $this->rules]);
+        // An omitted argument (Undefined, GraphQLite 8.5+) must look absent to rules like "sometimes".
+        $data = enum_exists(Undefined::class) && $value === Undefined::VALUE ? [] : [$this->parameterName => $value];
+        $validator = $this->validationFactory->make($data, [$this->parameterName => $this->rules]);
 
         if ($validator->fails()) {
             $errorMessages = [];

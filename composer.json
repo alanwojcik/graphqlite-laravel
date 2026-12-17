@@ -21,11 +21,11 @@
     },
     "require": {
         "php": "^8.3",
-        "thecodingmachine/graphqlite": "^v8.1.0",
-        "illuminate/console": "^9 || ^10 | ^11 | ^12 | ^13",
-        "illuminate/container": "^9 || ^10 | ^11 | ^12 | ^13",
-        "illuminate/support": "^9 || ^10 | ^11 | ^12 | ^13",
-        "illuminate/cache": "^9 || ^10 | ^11 | ^12 | ^13",
+        "thecodingmachine/graphqlite": "^8.5.0",
+        "illuminate/console": "^9 || ^10 || ^11 || ^12 || ^13",
+        "illuminate/container": "^9 || ^10 || ^11 || ^12 || ^13",
+        "illuminate/support": "^9 || ^10 || ^11 || ^12 || ^13",
+        "illuminate/cache": "^9 || ^10 || ^11 || ^12 || ^13",
         "symfony/psr-http-message-bridge": "^1.3.0 || ^2 || ^6 || ^7 || ^8",
         "laminas/laminas-diactoros": "^3.8.0",
         "symfony/cache": "^4.3 || ^5 || ^6 || ^7 || ^8",
@@ -48,7 +48,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-master": "6.1.x-dev"
+            "dev-master": "8.5.x-dev"
         },
         "laravel": {
             "providers": [

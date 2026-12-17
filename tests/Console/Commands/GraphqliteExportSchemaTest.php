@@ -5,7 +5,7 @@ namespace TheCodingMachine\GraphQLite\Laravel\Console\Commands;
 
 use Orchestra\Testbench\TestCase;
 use TheCodingMachine\GraphQLite\Laravel\Providers\GraphQLiteServiceProvider;
-use TheCodingMachine\TDBM\TDBMService;
+use TheCodingMachine\GraphQLite\Schema;
 
 
 class GraphqliteExportSchemaTest extends TestCase
@@ -13,6 +13,19 @@ class GraphqliteExportSchemaTest extends TestCase
     protected function getPackageProviders($app)
     {
         return [GraphQLiteServiceProvider::class];
+    }
+
+    public function testOtherCommandsDoNotBuildSchema(): void
+    {
+        $this->artisan('list')->assertExitCode(0);
+
+        $this->assertFalse($this->app->resolved(Schema::class));
+    }
+
+    public function testCommandFailsWhenFileCannotBeWritten(): void
+    {
+        $this->artisan('graphqlite:export-schema -O /nonexistent-dir/test.graphql')
+            ->assertExitCode(1);
     }
 
     public function testCommand(): void

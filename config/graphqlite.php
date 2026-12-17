@@ -19,6 +19,10 @@ return [
      */
     'controllers' => 'App\\Http\\Controllers',
     'types' => 'App\\',
+    // null: prodMode in the "production" environment, devMode elsewhere.
+    'dev_mode' => env('GRAPHQLITE_DEV_MODE'),
+    // Change on every deploy (e.g. the release id); the cache in prodMode is never invalidated otherwise.
+    'cache_version' => env('GRAPHQLITE_CACHE_VERSION', '1'),
     'debug' => DebugFlag::RETHROW_UNSAFE_EXCEPTIONS,
     'uri' => env('GRAPHQLITE_URI', '/graphql'),
     'middleware' =>  ['web'],

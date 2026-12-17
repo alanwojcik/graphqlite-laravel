@@ -5,11 +5,14 @@ namespace TheCodingMachine\GraphQLite\Laravel\Providers;
 
 use GraphQL\Error\DebugFlag;
 use GraphQL\Executor\ExecutionResult;
+use GraphQL\Server\ServerConfig;
 use GraphQL\Server\StandardServer;
 use Orchestra\Testbench\TestCase;
 use TheCodingMachine\GraphQLite\Http\HttpCodeDeciderInterface;
+use TheCodingMachine\GraphQLite\Laravel\Annotations\Validate;
 use TheCodingMachine\GraphQLite\Laravel\Listeners\CachePurger;
 use TheCodingMachine\GraphQLite\Schema;
+use TheCodingMachine\GraphQLite\SchemaFactory;
 use TheCodingMachine\TDBM\TDBMService;
 use function json_decode;
 use Illuminate\Http\Request;
@@ -36,6 +39,39 @@ class GraphQLiteServiceProviderTest extends TestCase
         $response = $this->json('POST', '/graphql', ['query' => '{ test }']);
         $this->assertSame(200, $response->getStatusCode(), $response->getContent());
         $response->assertJson(["data" => ["test" => "foo"]]);
+    }
+
+    public function testTypesNamespaceWithTrailingBackslash()
+    {
+        $this->assertSame('App\\', config('graphqlite.types', 'App\\'));
+        $response = $this->json('POST', '/graphql', ['query' => '{ testType { name } }']);
+        $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+        $response->assertJson(["data" => ["testType" => ["name" => "bar"]]]);
+    }
+
+    public function testInvalidBodyReturns400(): void
+    {
+        foreach (['{', 'null', '"query"', '[]'] as $body) {
+            $this->call('POST', '/graphql', [], [], [], ['CONTENT_TYPE' => 'application/json'], $body)
+                ->assertStatus(400)
+                ->assertJsonStructure(['errors' => [['message']]]);
+        }
+    }
+
+    public function testBatchReturnsListOfResults(): void
+    {
+        $this->app->make(ServerConfig::class)->setQueryBatching(true);
+
+        $response = $this->call('POST', '/graphql', [], [], [], ['CONTENT_TYPE' => 'application/json'], json_encode([
+            ['query' => '{ test }'],
+            ['query' => '{ testType { name } }'],
+        ]));
+
+        $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+        $this->assertSame([
+            ['data' => ['test' => 'foo']],
+            ['data' => ['testType' => ['name' => 'bar']]],
+        ], $response->json());
     }
 
     public function testAuthentication()
@@ -88,6 +124,12 @@ GQL
         ]
     ]
 ]);
+    }
+
+    public function testEmptyPaginator(): void
+    {
+        $this->json('POST', '/graphql', ['query' => '{ testEmptyPaginator { firstItem lastItem } }'])
+            ->assertExactJson(['data' => ['testEmptyPaginator' => ['firstItem' => null, 'lastItem' => null]]]);
     }
 
     public function testValidator()
@@ -166,6 +208,67 @@ GQL
 
         $response = $this->json('POST', '/graphql', ['query' => '{ testValidatorMultiple(foo:"192.168.1.1") }']);
         $this->assertSame(200, $response->getStatusCode(), $response->getContent());
+    }
+
+    public function testValidatorRegexWithAlternation(): void
+    {
+        $this->json('POST', '/graphql', ['query' => '{ testValidatorRegex(foo:"bar") }'])
+            ->assertStatus(200)
+            ->assertJson(['data' => ['testValidatorRegex' => 'success']]);
+
+        $response = $this->json('POST', '/graphql', ['query' => '{ testValidatorRegex(foo:"baz") }']);
+        $this->assertSame(400, $response->getStatusCode(), $response->getContent());
+        $this->assertStringContainsString('format is invalid', $response->json('errors')[0]['message']);
+    }
+
+    public function testValidatorSkipsOmittedArgument(): void
+    {
+        $this->json('POST', '/graphql', ['query' => '{ testValidatorOptional }'])
+            ->assertStatus(200)
+            ->assertJson(['data' => ['testValidatorOptional' => 'success']]);
+
+        $this->json('POST', '/graphql', ['query' => '{ testValidatorOptional(email:"x") }'])
+            ->assertStatus(400);
+    }
+
+    public function testValidateRejectsEmptyRule(): void
+    {
+        $this->expectException(\BadMethodCallException::class);
+        new Validate('');
+    }
+
+    public function testControllerWithoutMessageFactory(): void
+    {
+        $controller = new GraphQLiteController($this->app->make(StandardServer::class), $this->app->make(HttpCodeDeciderInterface::class));
+
+        $this->assertSame(200, $controller->index($this->newRequest())->getStatusCode());
+    }
+
+    public function testFileCacheIsScopedByCacheVersion(): void
+    {
+        $key = 'test_'.uniqid();
+        $this->app->make('graphqliteCache')->set($key, 'v1');
+        $this->assertDirectoryExists($this->app->storagePath('framework/cache/graphqlite'));
+
+        config(['graphqlite.cache_version' => '2']);
+        $this->app->forgetInstance('graphqliteCache');
+        $this->assertNull($this->app->make('graphqliteCache')->get($key));
+
+        config(['graphqlite.cache_version' => '1']);
+        $this->app->forgetInstance('graphqliteCache');
+        $this->assertSame('v1', $this->app->make('graphqliteCache')->get($key));
+    }
+
+    public function testDevModeConfig(): void
+    {
+        $devMode = function (): bool {
+            $this->app->forgetInstance(SchemaFactory::class);
+            return (new \ReflectionProperty(SchemaFactory::class, 'devMode'))->getValue($this->app->make(SchemaFactory::class));
+        };
+
+        $this->assertTrue($devMode());
+        config(['graphqlite.dev_mode' => false]);
+        $this->assertFalse($devMode());
     }
 
     public function testCachePurger(): void

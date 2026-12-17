@@ -20,6 +20,9 @@ class Validate implements ParameterAnnotationInterface
 
     public function __construct(string $rule)
     {
+        if ($rule === '') {
+            throw new BadMethodCallException('The #[Validate] attribute must be passed a rule. For instance: #[Validate("email")]');
+        }
         $this->rule = $rule;
     }
 

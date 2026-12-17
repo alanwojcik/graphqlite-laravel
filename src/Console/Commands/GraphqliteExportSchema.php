@@ -25,21 +25,14 @@ class GraphqliteExportSchema extends Command
      */
     protected $description = 'Exports the GraphQL schema in "Schema Definition Language" (SDL) format.';
 
-    public function __construct(private Schema $schema)
-    {
-        parent::__construct();
-    }
-
     /**
-     * Execute the console command.
-     *
-     * @return int
+     * Schema is injected here, not in the constructor, so other artisan commands do not build it.
      */
-    public function handle()
+    public function handle(Schema $schema): int
     {
         $output = $this->option('output');
 
-        $sdl = SchemaPrinter::doPrint($this->schema, [
+        $sdl = SchemaPrinter::doPrint($schema, [
             "sortArguments" => true,
             "sortEnumValues" => true,
             "sortFields" => true,
@@ -49,8 +42,10 @@ class GraphqliteExportSchema extends Command
 
         if ($output === null) {
             $this->line($sdl);
-        } else {
-            file_put_contents($output, $sdl);
+        } elseif (@file_put_contents($output, $sdl) === false) {
+            $this->error("Failed to write the GraphQL schema to {$output}");
+
+            return Command::FAILURE;
         }
 
         return Command::SUCCESS;

@@ -9,6 +9,11 @@ use GraphQL\Error\DebugFlag;
 use GraphQL\Executor\ExecutionResult;
 use GraphQL\Executor\Promise\Promise;
 use GraphQL\Server\StandardServer;
+use GraphQL\Upload\UploadMiddleware;
+use Laminas\Diactoros\ResponseFactory;
+use Laminas\Diactoros\ServerRequestFactory;
+use Laminas\Diactoros\StreamFactory;
+use Laminas\Diactoros\UploadedFileFactory;
 use TheCodingMachine\GraphQLite\Http\HttpCodeDecider;
 use TheCodingMachine\GraphQLite\Http\HttpCodeDeciderInterface;
 use function array_map;
@@ -16,6 +21,7 @@ use function json_decode;
 use function json_last_error;
 use Psr\Http\Message\ServerRequestInterface;
 use RuntimeException;
+use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Bridge\PsrHttpMessage\HttpMessageFactoryInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use function max;
@@ -34,11 +40,12 @@ class GraphQLiteController
     /** @var HttpCodeDeciderInterface */
     private $httpCodeDecider;
 
-    public function __construct(StandardServer $standardServer, HttpCodeDeciderInterface $httpCodeDecider, HttpMessageFactoryInterface $httpMessageFactory, ?int $debug = DebugFlag::RETHROW_UNSAFE_EXCEPTIONS)
+    public function __construct(StandardServer $standardServer, HttpCodeDeciderInterface $httpCodeDecider, ?HttpMessageFactoryInterface $httpMessageFactory = null, ?int $debug = DebugFlag::RETHROW_UNSAFE_EXCEPTIONS)
     {
         $this->standardServer = $standardServer;
         $this->httpCodeDecider = $httpCodeDecider;
-        $this->httpMessageFactory = $httpMessageFactory;
+        // Not DiactorosFactory: it was removed in symfony/psr-http-message-bridge 2.0.
+        $this->httpMessageFactory = $httpMessageFactory ?? new PsrHttpFactory(new ServerRequestFactory(), new StreamFactory(), new UploadedFileFactory(), new ResponseFactory());
         $this->debug = $debug === null ? false : $debug;
     }
 
@@ -56,15 +63,15 @@ class GraphQLiteController
         if (strtoupper($request->getMethod()) === "POST" && empty($psr7Request->getParsedBody())) {
             $content = $psr7Request->getBody()->getContents();
             $parsedBody = json_decode($content, true);
-            if (json_last_error() !== JSON_ERROR_NONE) {
-                throw new \RuntimeException('Invalid JSON received in POST body: '.json_last_error_msg());
+            if (json_last_error() !== JSON_ERROR_NONE || !is_array($parsedBody) || $parsedBody === []) {
+                return new JsonResponse(['errors' => [['message' => 'Invalid GraphQL request body.']]], 400);
             }
             $psr7Request = $psr7Request->withParsedBody($parsedBody);
         }
 
         if (class_exists('\GraphQL\Upload\UploadMiddleware')) {
             // Let's parse the request and adapt it for file uploads.
-            $uploadMiddleware = new \GraphQL\Upload\UploadMiddleware();
+            $uploadMiddleware = new UploadMiddleware();
             $psr7Request = $uploadMiddleware->processRequest($psr7Request);
         }
 
@@ -81,7 +88,7 @@ class GraphQLiteController
         }
         if (is_array($result)) {
             $finalResult =  array_map(function (ExecutionResult $executionResult) {
-                return new JsonResponse($executionResult->toArray($this->debug));
+                return $executionResult->toArray($this->debug);
             }, $result);
             // Let's return the highest result.
             $statuses = array_map([$httpCodeDecider, 'decideHttpStatusCode'], $result);

@@ -104,14 +104,14 @@ class PaginatorTypeMapper implements TypeMapperInterface
                         'firstItem' => [
                             'type' => Type::int(),
                             'description' => 'Get the "index" of the first item being paginated.',
-                            'resolve' => static function (Paginator $root): int {
+                            'resolve' => static function (Paginator $root): ?int {
                                 return $root->firstItem();
                             },
                         ],
                         'lastItem' => [
                             'type' => Type::int(),
                             'description' => 'Get the "index" of the last item being paginated.',
-                            'resolve' => static function (Paginator $root): int {
+                            'resolve' => static function (Paginator $root): ?int {
                                 return $root->lastItem();
                             },
                         ],
